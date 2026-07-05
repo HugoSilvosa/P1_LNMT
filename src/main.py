@@ -5,11 +5,20 @@
 ###########################################
 
 
-from conllu_reader import ConlluReader
-from algorithm import ArcEager
-from model import ParserMLP
-from postprocessor import PostProcessor
+from parser.conllu_reader import ConlluReader
+from parser.algorithm import ArcEager
+from parser.model import ParserMLP
+from parser.postprocessor import PostProcessor
 import sys
+import os
+
+# Dynamic path resolution relative to this script
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
+
+TRAIN_PATH = os.path.join(PROJECT_ROOT, "data", "en_partut-ud-train_clean.conllu")
+DEV_PATH = os.path.join(PROJECT_ROOT, "data", "en_partut-ud-dev_clean.conllu")
+TEST_PATH = os.path.join(PROJECT_ROOT, "data", "en_partut-ud-test_clean.conllu")
 
 def read_file(reader, path, inference):
     trees = reader.read_conllu_file(path, inference)
@@ -27,9 +36,9 @@ Read and convert CoNLLU files into tree structures
 """
 # Initialize the ConlluReader
 reader = ConlluReader()
-train_trees = read_file(reader,path="en_partut-ud-train_clean.conllu", inference=False)
-dev_trees = read_file(reader,path="en_partut-ud-dev_clean.conllu", inference=False)
-test_trees = read_file(reader,path="en_partut-ud-test_clean.conllu", inference=True)
+train_trees = read_file(reader, path=TRAIN_PATH, inference=False)
+dev_trees = read_file(reader, path=DEV_PATH, inference=False)
+test_trees = read_file(reader, path=TEST_PATH, inference=True)
 
 """
 We remove the non-projective sentences from the training and development set,
@@ -91,10 +100,20 @@ except (IndexError, ValueError):
     print("No valid order provided, defaulting to 1º order.")
     order = 1
 
+try:
+    model_version = int(sys.argv[2])
+    if model_version not in [1, 2]:
+        print(f"Invalid model version '{model_version}', defaulting to Model 2.")
+        model_version = 2
+except (IndexError, ValueError):
+    print("No model version provided, defaulting to Model 2.")
+    model_version = 2
 
-print(f"Extracted features will be of {order}º order\n\n\n\n")
 
-parser_model = ParserMLP(word_emb_dim=100, pos_emb_dim=20, hidden_dim=64, epochs=5, batch_size=64, order=order)
+print(f"Extracted features will be of {order}º order")
+print(f"Model version: Model {model_version}\n\n\n\n")
+
+parser_model = ParserMLP(word_emb_dim=100, pos_emb_dim=20, hidden_dim=64, epochs=5, batch_size=64, order=order, model_version=model_version)
 
 # Entrenamos el modelo
 parser_model.train(training_samples, dev_samples)
@@ -128,14 +147,16 @@ for sent, arcs in zip(test_trees_copy, parsed_trees):
 # 4. Save the processed trees to a new output file.
 
 # Se escribe la salida en un archivo CoNLL-U
-output_path = "output.conllu"
+output_dir = os.path.join(PROJECT_ROOT, "outputs")
+os.makedirs(output_dir, exist_ok=True)
+output_path = os.path.join(output_dir, "output.conllu")
 reader.write_conllu_file(output_path, test_trees_copy)
 print("Parsed trees written to", output_path)
 
 # Se postprocesa la salida para corregir posibles errores
 postproc = PostProcessor()
 processed_trees = postproc.postprocess(output_path)
-processed_output_path = "output_postprocessed.conllu"
+processed_output_path = os.path.join(output_dir, "output_postprocessed.conllu")
 reader.write_conllu_file(processed_output_path, processed_trees)
 print("Post-processed trees written to", processed_output_path)
 
@@ -147,9 +168,9 @@ import os
 
 print("Evaluating results...")
 
-gold_path = "en_partut-ud-test_clean.conllu"
+gold_path = os.path.join(PROJECT_ROOT, "data", "en_partut-ud-test_clean.conllu")
 
-eval_script = os.path.join("conll18_ud_eval.py")
+eval_script = os.path.join(SCRIPT_DIR, "conll18_ud_eval.py")
 comand = ["python", eval_script, gold_path, processed_output_path, "-v"]
 
 result = subprocess.run(comand, capture_output=True, text=True)

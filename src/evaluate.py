@@ -11,7 +11,7 @@ processed_output_path = sys.argv[2]
 
 print("Evaluating results...")
 
-eval_script = os.path.join("conll18_ud_eval.py")
+eval_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "conll18_ud_eval.py")
 command = ["python", eval_script, gold_path, processed_output_path, "-v"]
 
 result = subprocess.run(command, capture_output=True, text=True)

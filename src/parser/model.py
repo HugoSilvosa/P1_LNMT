@@ -3,7 +3,7 @@ from tensorflow.keras.layers import Input, Dense, Embedding, Flatten, Concatenat
 from tensorflow.keras.regularizers import l2
 
 import numpy as np
-from algorithm import Sample, ArcEager, Transition
+from .algorithm import Sample, ArcEager, Transition
 
 class ParserMLP:
     """
@@ -35,7 +35,7 @@ class ParserMLP:
 
         Apart from the original functions, we implemented some methods used in the Parser (build_vocab, vectorize_sample, prepare_data and build_model) 
     """
-    def __init__(self, word_emb_dim=100, pos_emb_dim=20, hidden_dim=64, epochs=5, batch_size=64, order=1):
+    def __init__(self, word_emb_dim=100, pos_emb_dim=20, hidden_dim=64, epochs=5, batch_size=64, order=1, model_version=2):
         """
         Initializes the ParserMLP class with the specified dimensions and training parameters.
 
@@ -51,6 +51,7 @@ class ParserMLP:
         self.epochs = epochs
         self.batch_size = batch_size
         self.order = order
+        self.model_version = model_version
 
         # Estos vocabularios se construirán a partir de los samples de entrenamiento.
         self.form_vocab = {}         # Para las palabras (forms)
@@ -208,38 +209,49 @@ class ParserMLP:
         vocab_size_words = len(self.form_vocab) +1
         vocab_size_pos = len(self.upos_vocab) +1
 
-        reg = 1e-5
+        if self.model_version == 1:
+            # Model 1: Initial simple architecture (128 -> 64, no batch norm, no dropout, no l2)
+            word_emb = Embedding(input_dim=vocab_size_words,
+                                output_dim=self.word_emb_dim)(word_input)
+            
+            pos_emb = Embedding(input_dim=vocab_size_pos,
+                                output_dim=self.pos_emb_dim)(pos_input)
 
-        # Embeddings
-        word_emb = Embedding(input_dim=vocab_size_words,
-                            output_dim=self.word_emb_dim,
-                            embeddings_regularizer=l2(reg))(word_input)
-        
-        pos_emb = Embedding(input_dim=vocab_size_pos,
-                            output_dim=self.pos_emb_dim,
-                            embeddings_regularizer=l2(reg))(pos_input)
+            word_flat = Flatten()(word_emb)
+            pos_flat = Flatten()(pos_emb)
 
-        word_flat = Flatten()(word_emb)
-        pos_flat = Flatten()(pos_emb)
+            x = Concatenate()([word_flat, pos_flat])
 
+            x = Dense(128, activation='relu')(x)
+            x = Dense(64, activation='relu')(x)
+        else:
+            # Model 2: Enhanced architecture (256 -> 128 -> 64 with batch norm, dropout, l2)
+            reg = 1e-5
 
-        x = Concatenate()([word_flat, pos_flat])  # Entrada fusionada
+            word_emb = Embedding(input_dim=vocab_size_words,
+                                output_dim=self.word_emb_dim,
+                                embeddings_regularizer=l2(reg))(word_input)
+            
+            pos_emb = Embedding(input_dim=vocab_size_pos,
+                                output_dim=self.pos_emb_dim,
+                                embeddings_regularizer=l2(reg))(pos_input)
 
-        # Capas dense
-        
-        x = Dense(self.hidden_dim * 4, activation='relu', kernel_regularizer=l2(reg))(x)
-        x = BatchNormalization()(x)
-        x = Dropout(0.4)(x)
+            word_flat = Flatten()(word_emb)
+            pos_flat = Flatten()(pos_emb)
 
-        
-        x = Dense(self.hidden_dim * 2, activation='relu', kernel_regularizer=l2(reg))(x)
-        x = BatchNormalization()(x)
-        x = Dropout(0.3)(x)
+            x = Concatenate()([word_flat, pos_flat])  # Entrada fusionada
 
+            x = Dense(self.hidden_dim * 4, activation='relu', kernel_regularizer=l2(reg))(x)
+            x = BatchNormalization()(x)
+            x = Dropout(0.4)(x)
 
-        x = Dense(self.hidden_dim, activation='relu', kernel_regularizer=l2(reg))(x)
-        x = BatchNormalization()(x)
-        x = Dropout(0.2)(x)
+            x = Dense(self.hidden_dim * 2, activation='relu', kernel_regularizer=l2(reg))(x)
+            x = BatchNormalization()(x)
+            x = Dropout(0.3)(x)
+
+            x = Dense(self.hidden_dim, activation='relu', kernel_regularizer=l2(reg))(x)
+            x = BatchNormalization()(x)
+            x = Dropout(0.2)(x)
 
 
         # Outputs
@@ -249,11 +261,18 @@ class ParserMLP:
 
         # Modelo
         self.model = tf.keras.Model(inputs=[word_input, pos_input], outputs=[action_output, rel_output])
-        self.model.compile(optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
-                        loss={'action_output': 'sparse_categorical_crossentropy',
-                                'rel_output': 'sparse_categorical_crossentropy'},
-                        metrics=['accuracy'])
-        
+        self.model.compile(
+            optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
+            loss={
+                'action_output': 'sparse_categorical_crossentropy',
+                'rel_output': 'sparse_categorical_crossentropy'
+            },
+            metrics={
+                'action_output': 'accuracy',
+                'rel_output': 'accuracy'
+            }
+        )
+
         self.model.summary()
 
 

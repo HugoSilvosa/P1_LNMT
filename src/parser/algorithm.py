@@ -1,5 +1,5 @@
-from state import State
-from conllu_token import Token
+from .state import State
+from .conllu_token import Token
 import copy
 
 class Transition(object):
